@@ -482,37 +482,31 @@ class HikvisionService
     {
         $this->guardWrite();
 
+        // Returning quietly here used to read as success to every caller: HikvisionSyncService
+        // logged "Face uploaded", counted the face as synced and marked the terminal as holding
+        // it, so an unreadable photo directory (storage/ owned by root after a deploy is the way
+        // this happens) left people with no face on the device and nothing in the report saying
+        // so. Nothing was uploaded, so this has to fail like any other failed upload.
         if ($employee->photo_path === null) {
-            Log::warning('Hikvision uploadFace skipped: no photo_path in DB', [
-                'emp_code' => $employee->emp_code,
-                'terminal' => $this->terminal->name,
-            ]);
-
-            return;
+            throw new RuntimeException(
+                'Cannot upload a face for '.$employee->emp_code.': no photo_path in the local DB'
+            );
         }
 
         $photoPath = storage_path('app/'.$employee->photo_path);
 
         if (! file_exists($photoPath)) {
-            Log::warning('Hikvision uploadFace skipped: file not found on disk', [
-                'emp_code' => $employee->emp_code,
-                'photo_path' => $employee->photo_path,
-                'terminal' => $this->terminal->name,
-            ]);
-
-            return;
+            throw new RuntimeException(
+                'Cannot upload a face for '.$employee->emp_code.': photo file ['.$employee->photo_path.'] is missing from disk'
+            );
         }
 
-        $imageData = file_get_contents($photoPath);
+        $imageData = @file_get_contents($photoPath);
 
         if ($imageData === false) {
-            Log::warning('Hikvision uploadFace skipped: could not read file', [
-                'emp_code' => $employee->emp_code,
-                'photo_path' => $employee->photo_path,
-                'terminal' => $this->terminal->name,
-            ]);
-
-            return;
+            throw new RuntimeException(
+                'Cannot upload a face for '.$employee->emp_code.': photo file ['.$employee->photo_path.'] is not readable'
+            );
         }
 
         $imageData = $this->normalizeFaceImage($imageData);

@@ -152,6 +152,40 @@ class HikvisionServiceFaceUploadTest extends TestCase
         (new HikvisionService($terminal))->uploadFace($this->employee());
     }
 
+    /**
+     * A quiet return reads as success to every caller: HikvisionSyncService logs "Face uploaded",
+     * counts the face and marks the terminal as holding it. Nothing was sent, so this must fail.
+     */
+    public function test_throws_when_the_photo_file_is_missing_from_disk(): void
+    {
+        Http::fake(['*' => Http::response(['statusCode' => 1], 200)]);
+
+        $employee = Employee::factory()->make(['emp_code' => 42, 'photo_path' => 'photos/does-not-exist.jpg']);
+        $terminal = HikvisionTerminal::factory()->make(['ip' => '127.0.0.1']);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('is missing from disk');
+
+        try {
+            (new HikvisionService($terminal))->uploadFace($employee);
+        } finally {
+            Http::assertNothingSent();
+        }
+    }
+
+    public function test_throws_when_the_employee_has_no_photo_path_at_all(): void
+    {
+        Http::fake(['*' => Http::response(['statusCode' => 1], 200)]);
+
+        $employee = Employee::factory()->make(['emp_code' => 42, 'photo_path' => null]);
+        $terminal = HikvisionTerminal::factory()->make(['ip' => '127.0.0.1']);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('no photo_path in the local DB');
+
+        (new HikvisionService($terminal))->uploadFace($employee);
+    }
+
     public function test_throws_a_descriptive_error_when_the_photo_fails_face_detection(): void
     {
         Http::fake([
