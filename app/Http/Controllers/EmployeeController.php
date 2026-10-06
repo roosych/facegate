@@ -22,7 +22,12 @@ class EmployeeController extends Controller
                     $q->where('last_name', 'ilike', $like)
                         ->orWhere('first_name', 'ilike', $like)
                         ->orWhere('middle_name', 'ilike', $like)
-                        ->orWhere('emp_code', 'ilike', $like)
+                        // emp_code is an integer column, and Postgres has no integer ~~* text
+                        // operator, so matching it with ilike directly aborted the whole query
+                        // ("operator does not exist: integer ~~* unknown") — every non-empty
+                        // search on this page was a 500. Cast first, as AccessEventController
+                        // already does for the same column.
+                        ->orWhereRaw('CAST(emp_code AS TEXT) ilike ?', [$like])
                         ->orWhere('position', 'ilike', $like)
                         ->orWhere('department', 'ilike', $like)
                         ->orWhereHas('keys', fn ($k) => $k->where('value', 'ilike', $like));
