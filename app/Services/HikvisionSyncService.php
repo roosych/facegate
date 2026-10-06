@@ -333,7 +333,18 @@ class HikvisionSyncService
             $results['removalSkipped'] = $roster;
             $this->log(null, $terminal->id, 'hikvision_remove', 'error', 'Removal skipped — '.$roster);
         } else {
-            $results['removed'] = $this->removeUnlinkedPersons($service, $terminal, $allPersons, $syncedCodes);
+            // Protect everyone on the local roster, not just those whose writes landed this run
+            // ($syncedCodes). An employee whose addEmployee() threw — one refused PUT, a momentary
+            // blip — is missing from $syncedCodes while still belonging on this device, so handing
+            // that list to the removal step deleted them from working hardware and left the door
+            // shut for them until the next successful pass. Membership in the roster, not the
+            // outcome of this run's writes, is what decides who may stay.
+            $results['removed'] = $this->removeUnlinkedPersons(
+                $service,
+                $terminal,
+                $allPersons,
+                $employees->map(fn (Employee $employee): string => (string) $employee->emp_code)->all(),
+            );
         }
 
         $this->flushLogs();
