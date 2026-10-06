@@ -148,12 +148,15 @@ class SyncServiceTest extends TestCase
     {
         $accessPoint = AccessPoint::factory()->create(['rusguard_access_point_id' => 'point-x']);
         $gone = Employee::factory()->create(['rusguard_uuid' => '33333333-3333-3333-3333-333333333333', 'is_active' => true]);
+        $stillHere = Employee::factory()->create(['rusguard_uuid' => '99999999-9999-9999-9999-999999999999', 'is_active' => true]);
         $accessPoint->employees()->attach($gone->id);
 
         $rusGuardDb = Mockery::mock(RusGuardDatabaseService::class);
         $rusGuardDb->shouldReceive('getAccessPointsWithEmployees')->once()->andReturn([]);
-        // The employee no longer shows up in RusGuard's active roster at all — fired/excluded.
-        $rusGuardDb->shouldReceive('getActiveEmployeeUuids')->once()->andReturn([]);
+        // RusGuard answers with a real roster that this employee is simply no longer part of —
+        // fired, blocked or moved to the excluded group. A roster with somebody still on it is
+        // what makes the absence meaningful; see the empty-roster test below.
+        $rusGuardDb->shouldReceive('getActiveEmployeeUuids')->once()->andReturn([$stillHere->rusguard_uuid]);
 
         $syncService = new SyncService($rusGuardDb);
         $result = $syncService->syncAllFromRusGuard();
@@ -161,6 +164,28 @@ class SyncServiceTest extends TestCase
         $this->assertSame(1, $result['deactivated']);
         $this->assertFalse($gone->fresh()->is_active);
         $this->assertSame(0, $gone->accessPoints()->count());
+        $this->assertTrue($stillHere->fresh()->is_active);
+    }
+
+    public function test_an_empty_rusguard_employee_roster_deactivates_nobody(): void
+    {
+        $accessPoint = AccessPoint::factory()->create(['rusguard_access_point_id' => 'point-w']);
+        $employee = Employee::factory()->create(['rusguard_uuid' => '88888888-8888-8888-8888-888888888888', 'is_active' => true]);
+        $accessPoint->employees()->attach($employee->id);
+
+        $rusGuardDb = Mockery::mock(RusGuardDatabaseService::class);
+        $rusGuardDb->shouldReceive('getAccessPointsWithEmployees')->once()->andReturn([]);
+        // An outage, a query that came back empty, a connection pointed at the wrong database —
+        // not "the entire company was fired". Deactivating on this would detach everyone from
+        // every access point and the next terminal push would clear the hardware.
+        $rusGuardDb->shouldReceive('getActiveEmployeeUuids')->once()->andReturn([]);
+
+        $syncService = new SyncService($rusGuardDb);
+        $result = $syncService->syncAllFromRusGuard();
+
+        $this->assertSame(0, $result['deactivated']);
+        $this->assertTrue($employee->fresh()->is_active);
+        $this->assertSame(1, $employee->accessPoints()->count());
     }
 
     /**

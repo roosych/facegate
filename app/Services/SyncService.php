@@ -385,7 +385,18 @@ class SyncService
      */
     private function deactivateEmployeesGoneFromRusGuard(): int
     {
-        $activeInRusGuard = array_flip($this->rusGuardDb->getActiveEmployeeUuids());
+        $activeUuids = $this->rusGuardDb->getActiveEmployeeUuids();
+
+        // An empty list means RusGuard returned nothing at all — an outage, a query that came
+        // back empty, a connection pointed at the wrong database — not "every employee left the
+        // company". Acting on it would detach the entire roster from every access point, and the
+        // next terminal push would then wipe every person off working hardware. Same guard, and
+        // the same reasoning, as deactivateAccessPointsGoneFromRusGuard() above.
+        if ($activeUuids === []) {
+            return 0;
+        }
+
+        $activeInRusGuard = array_flip($activeUuids);
 
         $stale = Employee::where('is_active', true)
             ->whereNotNull('rusguard_uuid')
