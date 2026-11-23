@@ -9,6 +9,7 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -31,6 +32,9 @@ class HikvisionService
     private const SEARCH_PAGE_RETRIES = 3;
 
     private string $baseUrl;
+
+    /** Why the last configureEventListening() call failed, for showing to an operator. */
+    private ?string $eventListeningError = null;
 
     public function __construct(private readonly HikvisionTerminal $terminal)
     {
@@ -861,27 +865,20 @@ class HikvisionService
     public function configureEventListening(): bool
     {
         $this->guardWrite();
+        $this->eventListeningError = null;
 
-        $baseUrl = config('hikvision.webhook_base_url');
-        $token = config('hikvision.webhook_token');
+        $target = $this->webhookTarget();
 
-        if (! $baseUrl || ! $token) {
+        if ($target === null) {
+            $this->eventListeningError = 'HIKVISION_WEBHOOK_BASE_URL и/или HIKVISION_WEBHOOK_TOKEN не заданы или некорректны в .env.';
+
             return false;
         }
 
-        $parts = parse_url($baseUrl);
-        $host = $parts['host'] ?? null;
-
-        if (! $host) {
-            return false;
-        }
-
-        $protocol = strtoupper($parts['scheme'] ?? 'https');
-        $port = $parts['port'] ?? ($protocol === 'HTTPS' ? 443 : 80);
+        ['protocol' => $protocol, 'host' => $host, 'port' => $port, 'path' => $path] = $target;
         $isIp = filter_var($host, FILTER_VALIDATE_IP) !== false;
         $addressingFormatType = $isIp ? 'ipaddress' : 'hostname';
         $hostField = $isIp ? "<ipAddress>{$host}</ipAddress>" : "<hostName>{$host}</hostName>";
-        $path = "/api/hikvision/{$this->terminal->id}/events/{$token}";
 
         // Without an explicit SubscribeEvent block the terminal defaults to eventMode=all,
         // pushing every door/system/admin event (and, on first enable, its entire backlog).
@@ -925,11 +922,71 @@ class HikvisionService
                 ->withHeaders(['Accept' => 'application/xml', 'Content-Type' => 'application/xml'])
                 ->withBody($xml, 'application/xml')
                 ->put('/ISAPI/Event/notification/httpHosts/1');
+        } catch (Throwable $e) {
+            $this->eventListeningError = 'Терминал недоступен: '.$e->getMessage();
 
-            return $response->successful();
-        } catch (Throwable) {
             return false;
         }
+
+        if (! $response->successful()) {
+            $this->eventListeningError = "Терминал отклонил настройку (HTTP {$response->status()}): "
+                .Str::limit(trim(strip_tags($response->body())), 300);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /** Why the last configureEventListening() call returned false, or null if it didn't. */
+    public function eventListeningError(): ?string
+    {
+        return $this->eventListeningError;
+    }
+
+    /**
+     * The full URL this terminal pushes events to — exactly what configureEventListening()
+     * writes into the device, for pasting into the terminal's web UI by hand. Null when the
+     * webhook config is missing.
+     */
+    public function webhookUrl(): ?string
+    {
+        $target = $this->webhookTarget();
+
+        if ($target === null) {
+            return null;
+        }
+
+        return strtolower($target['protocol']).'://'.$target['host'].':'.$target['port'].$target['path'];
+    }
+
+    /**
+     * @return array{protocol: string, host: string, port: int, path: string}|null
+     */
+    private function webhookTarget(): ?array
+    {
+        $baseUrl = config('hikvision.webhook_base_url');
+        $token = config('hikvision.webhook_token');
+
+        if (! $baseUrl || ! $token) {
+            return null;
+        }
+
+        $parts = parse_url($baseUrl);
+        $host = $parts['host'] ?? null;
+
+        if (! $host) {
+            return null;
+        }
+
+        $protocol = strtoupper($parts['scheme'] ?? 'https');
+
+        return [
+            'protocol' => $protocol,
+            'host' => $host,
+            'port' => $parts['port'] ?? ($protocol === 'HTTPS' ? 443 : 80),
+            'path' => "/api/hikvision/{$this->terminal->id}/events/{$token}",
+        ];
     }
 
     private const ALCOHOL_WEEK_PLAN_ID = 1;

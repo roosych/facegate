@@ -69,6 +69,37 @@ class HikvisionServiceEventListeningTest extends TestCase
         $this->assertFalse($service->configureEventListening());
     }
 
+    public function test_webhook_url_matches_what_is_written_to_the_terminal(): void
+    {
+        $terminal = HikvisionTerminal::factory()->create(['ip' => '127.0.0.1']);
+
+        $this->assertSame(
+            "https://example.ngrok-free.dev:443/api/hikvision/{$terminal->id}/events/test-token",
+            (new HikvisionService($terminal))->webhookUrl()
+        );
+    }
+
+    public function test_webhook_url_is_null_when_webhook_config_is_missing(): void
+    {
+        config(['hikvision.webhook_token' => null]);
+
+        $terminal = HikvisionTerminal::factory()->create(['ip' => '127.0.0.1']);
+
+        $this->assertNull((new HikvisionService($terminal))->webhookUrl());
+    }
+
+    public function test_failure_reason_is_kept_for_the_operator(): void
+    {
+        Http::fake(['*' => Http::response('<statusString>Invalid Format</statusString>', 400)]);
+
+        $terminal = HikvisionTerminal::factory()->create(['ip' => '127.0.0.1']);
+        $service = new HikvisionService($terminal);
+
+        $service->configureEventListening();
+
+        $this->assertSame('Терминал отклонил настройку (HTTP 400): Invalid Format', $service->eventListeningError());
+    }
+
     public function test_returns_false_when_webhook_config_is_missing(): void
     {
         config(['hikvision.webhook_base_url' => null]);

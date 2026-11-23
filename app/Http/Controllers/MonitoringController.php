@@ -28,7 +28,7 @@ class MonitoringController extends Controller
      * turning red. Don't go much lower: the indicator has to stay quiet across a routine
      * container restart, or it gets ignored.
      */
-    private const PUSH_SILENCE_MINUTES = 5;
+    public const PUSH_SILENCE_MINUTES = 5;
 
     public function index(Request $request): View
     {

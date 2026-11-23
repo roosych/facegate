@@ -37,11 +37,11 @@ class HikvisionConfigureWebhook extends Command
         }
 
         foreach ($terminals as $terminal) {
-            $ok = (new HikvisionService($terminal))->configureEventListening();
+            $service = new HikvisionService($terminal);
 
-            $ok
-                ? $this->info("[{$terminal->name}] webhook configured.")
-                : $this->error("[{$terminal->name}] webhook configuration FAILED.");
+            $service->configureEventListening()
+                ? $this->info("[{$terminal->name}] webhook configured: {$service->webhookUrl()}")
+                : $this->error("[{$terminal->name}] webhook configuration FAILED: {$service->eventListeningError()}");
         }
 
         return self::SUCCESS;

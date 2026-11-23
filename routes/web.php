@@ -94,6 +94,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/hikvision/{hikvision}', [HikvisionTerminalController::class, 'destroy'])->name('hikvision.destroy');
     Route::patch('/hikvision/{hikvision}/link', [HikvisionTerminalController::class, 'linkAccessPoint'])->name('hikvision.link-access-point');
     Route::get('/hikvision/{hikvision}/check-connection', [HikvisionTerminalController::class, 'checkConnection'])->name('hikvision.check-connection');
+    Route::post('/hikvision/{hikvision}/configure-webhook', [HikvisionTerminalController::class, 'configureWebhook'])->name('hikvision.configure-webhook');
     Route::get('/hikvision/{hikvision}/employees', [HikvisionTerminalController::class, 'employees'])->name('hikvision.employees');
     Route::delete('/hikvision/{hikvision}/employees', [HikvisionTerminalController::class, 'deleteAllEmployees'])->name('hikvision.employees.delete-all');
     Route::post('/hikvision/{hikvision}/employees/resync', [HikvisionTerminalController::class, 'resyncEmployee'])->name('hikvision.employees.resync');

@@ -21,6 +21,38 @@
                     checking: false, online: null, personCount: null,
                     showEmployees: false, loadingEmployees: false, employees: [], employeeSearch: '', deleting: false,
                     resyncingEmp: null, resyncResults: {},
+                    webhookUrl: @js($webhookUrls[$terminal->id] ?? null), configuringPush: false, pushResult: null, showWebhook: false, copied: false,
+                    configurePush() {
+                        if (this.configuringPush) return;
+                        this.configuringPush = true;
+                        this.pushResult = null;
+                        this.showWebhook = true;
+                        fetch('{{ route('hikvision.configure-webhook', $terminal) }}', {
+                            method: 'POST',
+                            headers: {
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content
+                            }
+                        })
+                        .then(r => r.json())
+                        .then(d => {
+                            this.pushResult = { success: d.success, error: d.error };
+                            if (d.webhook_url) this.webhookUrl = d.webhook_url;
+                        })
+                        .catch(() => { this.pushResult = { success: false, error: 'Сервер не ответил' }; })
+                        .finally(() => { this.configuringPush = false; });
+                    },
+                    copyWebhookUrl() {
+                        if (!this.webhookUrl) return;
+                        const done = () => { this.copied = true; setTimeout(() => this.copied = false, 2000); };
+                        if (navigator.clipboard && window.isSecureContext) {
+                            navigator.clipboard.writeText(this.webhookUrl).then(done);
+                        } else {
+                            this.$refs.webhookInput.select();
+                            document.execCommand('copy');
+                            done();
+                        }
+                    },
                     errorsModal: { open: false, title: '', list: [], type: '' },
                     errorsResyncing: null, errorsResults: {},
                     errorsCounters: {
@@ -181,6 +213,24 @@
                             Проверить
                         </button>
 
+                        {{-- Configure event push --}}
+                        <button
+                            type="button"
+                            @click="configurePush()"
+                            :disabled="configuringPush"
+                            title="Записать в терминал адрес вебхука для отправки событий в реальном времени"
+                            class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-md transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                            <svg x-show="!configuringPush" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                            </svg>
+                            <svg x-show="configuringPush" x-cloak class="animate-spin h-3.5 w-3.5" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                            </svg>
+                            Set Webhook
+                        </button>
+
 
                         {{-- Alcohol testing --}}
                         <a
@@ -218,6 +268,40 @@
                                 Удалить
                             </button>
                         </form>
+                    </div>
+                </div>
+
+                {{-- Event push --}}
+                @php
+                    $pushFresh = $terminal->last_push_at
+                        && $terminal->last_push_at->gt(now()->subMinutes(\App\Http\Controllers\MonitoringController::PUSH_SILENCE_MINUTES));
+                @endphp
+                <div class="px-5 py-2 border-t border-gray-50 text-xs">
+                    <div class="flex items-center gap-3 flex-wrap">
+                        <span class="text-gray-400 font-medium uppercase tracking-wide flex-shrink-0">Push событий</span>
+                        <span class="{{ $pushFresh ? 'text-green-600' : 'text-gray-400' }}" title="{{ $terminal->last_push_at?->format('d.m.Y H:i:s') }}">
+                            {{ $terminal->last_push_at ? 'последний: '.$terminal->last_push_at->diffForHumans() : 'ещё не приходил' }}
+                        </span>
+
+                        <span x-show="pushResult && pushResult.success" x-cloak class="inline-flex px-2 py-0.5 font-medium rounded-full border bg-green-50 text-green-700 border-green-200">
+                            Настроено
+                        </span>
+                        <span x-show="pushResult && !pushResult.success" x-cloak class="inline-flex px-2 py-0.5 font-medium rounded-full border bg-red-50 text-red-700 border-red-200" x-text="'Ошибка: ' + (pushResult?.error || 'неизвестно')"></span>
+
+                        <button type="button" @click="showWebhook = !showWebhook" class="ml-auto text-sky-600 hover:text-sky-800 hover:underline cursor-pointer" x-text="showWebhook ? 'Скрыть ссылку' : 'Ссылка вебхука'"></button>
+                    </div>
+
+                    <div x-show="showWebhook" x-cloak class="mt-2">
+                        <template x-if="webhookUrl">
+                            <div class="flex items-center gap-2">
+                                <input x-ref="webhookInput" type="text" readonly :value="webhookUrl" @focus="$event.target.select()"
+                                    class="flex-1 min-w-0 px-2 py-1 font-mono text-xs text-gray-700 bg-gray-50 border border-gray-200 rounded-md">
+                                <button type="button" @click="copyWebhookUrl()"
+                                    class="flex-shrink-0 px-3 py-1 font-medium text-gray-600 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-md transition-colors cursor-pointer"
+                                    x-text="copied ? 'Скопировано' : 'Копировать'"></button>
+                            </div>
+                        </template>
+                        <p x-show="!webhookUrl" class="text-red-500">HIKVISION_WEBHOOK_BASE_URL / HIKVISION_WEBHOOK_TOKEN не заданы в .env</p>
                     </div>
                 </div>
 

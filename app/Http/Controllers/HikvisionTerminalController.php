@@ -22,7 +22,10 @@ class HikvisionTerminalController extends Controller
             ->latest()
             ->paginate(20);
 
-        return view('hikvision.index', compact('terminals'));
+        $webhookUrls = $terminals->getCollection()
+            ->mapWithKeys(fn (HikvisionTerminal $terminal) => [$terminal->id => (new HikvisionService($terminal))->webhookUrl()]);
+
+        return view('hikvision.index', compact('terminals', 'webhookUrls'));
     }
 
     public function create(): View
@@ -404,5 +407,30 @@ class HikvisionTerminalController extends Controller
         } catch (Throwable $e) {
             return response()->json(['online' => false, 'error' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * Point the terminal's real-time event push at this deployment — the web counterpart of
+     * `php artisan hikvision:configure-webhook {id}`. Always returns the webhook URL too, so it
+     * can be pasted into the terminal's web UI by hand when the ISAPI write fails.
+     */
+    public function configureWebhook(HikvisionTerminal $hikvision): JsonResponse
+    {
+        $service = new HikvisionService($hikvision);
+        $webhookUrl = $service->webhookUrl();
+
+        try {
+            $configured = $service->configureEventListening();
+            $error = $service->eventListeningError();
+        } catch (Throwable $e) {
+            $configured = false;
+            $error = $e->getMessage();
+        }
+
+        return response()->json([
+            'success' => $configured,
+            'webhook_url' => $webhookUrl,
+            'error' => $configured ? null : $error,
+        ], $configured ? 200 : 422);
     }
 }
