@@ -70,6 +70,10 @@ return [
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => env('LOG_DAILY_DAYS', 14),
+            // The scheduler and queue containers run as root while php-fpm runs as www-data;
+            // whichever writes first creates the day's file. With the default 0644 a root-owned
+            // file makes every web request that logs fail with 500 (Hikvision webhook included).
+            'permission' => 0666,
             'replace_placeholders' => true,
         ],
 
