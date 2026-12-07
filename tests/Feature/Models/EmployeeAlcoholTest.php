@@ -51,4 +51,36 @@ class EmployeeAlcoholTest extends TestCase
         $this->assertCount(1, $terminals);
         $this->assertSame($enabledTerminal->id, $terminals->first()->id);
     }
+
+    public function test_alcohol_enabled_terminals_finds_entry_terminal_sharing_point_with_exit_terminal(): void
+    {
+        $employee = Employee::factory()->create();
+        $accessPoint = AccessPoint::factory()->create();
+
+        HikvisionTerminal::factory()->create(['access_point_id' => $accessPoint->id, 'alcohol_params' => ['enabled' => false]]);
+        $entryTerminal = HikvisionTerminal::factory()->alcoholEnabled()->create(['access_point_id' => $accessPoint->id]);
+
+        $employee->accessPoints()->attach($accessPoint->id);
+
+        $terminals = $employee->alcoholEnabledTerminals();
+
+        $this->assertCount(1, $terminals);
+        $this->assertSame($entryTerminal->id, $terminals->first()->id);
+    }
+
+    public function test_alcohol_enabled_terminals_includes_every_enabled_terminal_of_a_point(): void
+    {
+        $employee = Employee::factory()->create();
+        $accessPoint = AccessPoint::factory()->create();
+
+        $first = HikvisionTerminal::factory()->alcoholEnabled()->create(['access_point_id' => $accessPoint->id]);
+        $second = HikvisionTerminal::factory()->alcoholEnabled()->create(['access_point_id' => $accessPoint->id]);
+
+        $employee->accessPoints()->attach($accessPoint->id);
+
+        $this->assertEqualsCanonicalizing(
+            [$first->id, $second->id],
+            $employee->alcoholEnabledTerminals()->pluck('id')->all(),
+        );
+    }
 }

@@ -63,16 +63,22 @@ class Employee extends Model
      * Hikvision terminals, among those linked via RusGuard-synced access point access, that have
      * alcohol detection enabled — the set that a "skip_alcohol" push needs to reach.
      *
+     * An access point usually has an entry and an exit terminal, so every terminal of every
+     * point is considered. Going through the single-terminal relation instead picked whichever
+     * row Postgres returned first, which changes as rows are updated, and silently left an
+     * entry terminal with its skip flag set after the grace period ended.
+     *
      * @return Collection<int, HikvisionTerminal>
      */
     public function alcoholEnabledTerminals(): Collection
     {
         return $this->accessPoints()
-            ->with('hikvisionTerminal')
+            ->with('hikvisionTerminals')
             ->get()
-            ->pluck('hikvisionTerminal')
-            ->filter(fn (?HikvisionTerminal $terminal) => $terminal !== null
-                && (bool) ($terminal->resolvedAlcoholParams()['enabled'] ?? false));
+            ->flatMap(fn (AccessPoint $accessPoint) => $accessPoint->hikvisionTerminals)
+            ->filter(fn (HikvisionTerminal $terminal) => (bool) ($terminal->resolvedAlcoholParams()['enabled'] ?? false))
+            ->unique('id')
+            ->values();
     }
 
     protected function casts(): array
