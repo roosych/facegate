@@ -27,6 +27,17 @@
             }
             .monitor-flash-alert { animation: monitor-flash-alert 0.9s ease-out; }
 
+            /* Breath test timed out: the terminal recognised the person but kept the door shut.
+               Not alcohol, so not red, but never the green of a real pass either. */
+            @keyframes monitor-flash-warning {
+                0% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.45); }
+                100% { box-shadow: 0 0 0 24px rgba(217, 119, 6, 0); }
+            }
+            .monitor-flash-warning { animation: monitor-flash-warning 0.9s ease-out; }
+            .monitor-card-warning {
+                box-shadow: inset 0 0 16px 3px rgba(217, 119, 6, 0.55);
+            }
+
             /* Sustained alcohol alert: a soft red glow fading in from the card's own edges,
                inward — no border/ring at all. box-shadow doesn't occupy layout space, so
                toggling it on/off never shifts anything. */
@@ -81,13 +92,18 @@
             alcoholFailed(id) {
                 return this.data[id]?.event?.alcohol?.passed === false;
             },
+            alcoholTimedOut(id) {
+                return this.data[id]?.event?.alcohol_timed_out === true;
+            },
             blockClasses(id) {
                 const classes = [];
                 if (this.isFresh(id)) {
-                    classes.push(this.alcoholFailed(id) ? 'monitor-flash-alert' : 'monitor-flash-success');
+                    classes.push(this.alcoholFailed(id) ? 'monitor-flash-alert' : (this.alcoholTimedOut(id) ? 'monitor-flash-warning' : 'monitor-flash-success'));
                 }
                 if (this.alcoholFailed(id)) {
                     classes.push('monitor-card-alert');
+                } else if (this.alcoholTimedOut(id)) {
+                    classes.push('monitor-card-warning');
                 }
                 return classes.join(' ');
             },
@@ -247,6 +263,11 @@
                                         class="absolute top-0 left-0 right-0 bg-[#ed1c24] text-white text-sm uppercase tracking-widest px-5 py-2.5 font-bold text-center"
                                         x-text="'⚠ Alkoqol aşkarlandı' + (data[{{ $accessPoint->id }}].event.alcohol.concentration != null ? ' — ' + alcoholLabel(data[{{ $accessPoint->id }}].event.alcohol.concentration) : '')"
                                     ></div>
+                                </template>
+                                <template x-if="alcoholTimedOut({{ $accessPoint->id }})">
+                                    <div style="background-color: #d97706" class="absolute top-0 left-0 right-0 text-white text-sm uppercase tracking-widest px-5 py-2.5 font-bold text-center">
+                                        ⏱ Alkotest edilmədi — keçid yoxdur
+                                    </div>
                                 </template>
                             </div>
 

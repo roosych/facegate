@@ -216,6 +216,59 @@ class HikvisionEventWebhookTest extends TestCase
         $this->assertSame(55, $cached['alcohol_concentration']);
     }
 
+    /**
+     * Minor 154 — the person was recognised but never blew, and the terminal kept the door
+     * shut. The push carries no alcoholDetectionInfo, so without this flag the monitor showed
+     * it as an ordinary successful pass.
+     */
+    public function test_flags_a_timed_out_breath_test_for_the_monitor_screen(): void
+    {
+        $terminal = HikvisionTerminal::factory()->create();
+        Employee::factory()->create(['emp_code' => 42]);
+
+        $rusGuardDb = Mockery::mock(RusGuardDatabaseService::class);
+        $rusGuardDb->shouldNotReceive('getEmployeesRequiringAlcoholTest');
+        $this->app->instance(RusGuardDatabaseService::class, $rusGuardDb);
+
+        $this->postJson("/api/hikvision/{$terminal->id}/events/test-token", [
+            'AccessControllerEvent' => [
+                'majorEventType' => 5,
+                'subEventType' => 154,
+                'employeeNoString' => '42',
+                'time' => now()->toIso8601String(),
+            ],
+        ])->assertOk();
+
+        $cached = Cache::get($terminal->fresh()->monitorCacheKey());
+        $this->assertTrue($cached['alcohol_timed_out']);
+        $this->assertFalse($cached['alcohol_tested']);
+        $this->assertSame(0, AccessEvent::count());
+    }
+
+    public function test_a_passed_breath_test_is_not_flagged_as_timed_out(): void
+    {
+        $terminal = HikvisionTerminal::factory()->create();
+        Employee::factory()->create(['emp_code' => 42]);
+
+        $rusGuardDb = Mockery::mock(RusGuardDatabaseService::class);
+        $rusGuardDb->shouldReceive('getEmployeesRequiringAlcoholTest')->andReturn([]);
+        $this->app->instance(RusGuardDatabaseService::class, $rusGuardDb);
+
+        $this->postJson("/api/hikvision/{$terminal->id}/events/test-token", [
+            'AccessControllerEvent' => [
+                'majorEventType' => 5,
+                'subEventType' => 2077,
+                'employeeNoString' => '42',
+                'time' => now()->toIso8601String(),
+                'alcoholDetectionInfo' => ['result' => 'normal', 'concentrationInfo' => ['concentrationValue' => 0]],
+            ],
+        ])->assertOk();
+
+        $cached = Cache::get($terminal->fresh()->monitorCacheKey());
+        $this->assertFalse($cached['alcohol_timed_out']);
+        $this->assertTrue($cached['alcohol_passed']);
+    }
+
     public function test_ingests_an_alcohol_detection_event_key(): void
     {
         $terminal = HikvisionTerminal::factory()->create();

@@ -136,6 +136,62 @@ class MonitorControllerTest extends TestCase
         $response->assertJsonPath('access_points.0.event.photo_url', null);
     }
 
+    public function test_status_screen_reports_a_timed_out_breath_test(): void
+    {
+        $accessPoint = AccessPoint::factory()->create();
+        $screen = MonitorScreen::factory()->create();
+        $screen->setAccessPoints([$accessPoint->id]);
+
+        $terminal = HikvisionTerminal::factory()->create(['access_point_id' => $accessPoint->id]);
+        $employee = Employee::factory()->create();
+
+        Cache::put($terminal->monitorCacheKey(), [
+            'employee_id' => $employee->id,
+            'employee_name' => $employee->full_name,
+            'emp_code' => $employee->emp_code,
+            'event_time' => now()->toIso8601String(),
+            'alcohol_tested' => false,
+            'alcohol_passed' => null,
+            'alcohol_concentration' => null,
+            'alcohol_timed_out' => true,
+        ], now()->addDay());
+
+        $response = $this->get(URL::signedRoute('monitor.status-screen', ['monitorScreen' => $screen]));
+
+        $response->assertOk();
+        $response->assertJsonPath('access_points.0.event.alcohol_timed_out', true);
+        $response->assertJsonPath('access_points.0.event.alcohol', null);
+    }
+
+    /**
+     * Entries cached before the alcohol_timed_out key existed (up to a day old) must still
+     * render as ordinary passes rather than erroring out.
+     */
+    public function test_status_screen_treats_a_cache_entry_without_the_timeout_key_as_a_pass(): void
+    {
+        $accessPoint = AccessPoint::factory()->create();
+        $screen = MonitorScreen::factory()->create();
+        $screen->setAccessPoints([$accessPoint->id]);
+
+        $terminal = HikvisionTerminal::factory()->create(['access_point_id' => $accessPoint->id]);
+        $employee = Employee::factory()->create();
+
+        Cache::put($terminal->monitorCacheKey(), [
+            'employee_id' => $employee->id,
+            'employee_name' => $employee->full_name,
+            'emp_code' => $employee->emp_code,
+            'event_time' => now()->toIso8601String(),
+            'alcohol_tested' => false,
+            'alcohol_passed' => null,
+            'alcohol_concentration' => null,
+        ], now()->addDay());
+
+        $response = $this->get(URL::signedRoute('monitor.status-screen', ['monitorScreen' => $screen]));
+
+        $response->assertOk();
+        $response->assertJsonPath('access_points.0.event.alcohol_timed_out', false);
+    }
+
     public function test_status_screen_reports_no_event_when_nothing_is_cached_yet(): void
     {
         $accessPoint = AccessPoint::factory()->create();

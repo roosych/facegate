@@ -114,6 +114,8 @@ class MonitorController extends Controller
                     'passed' => $winnerEvent['alcohol_passed'],
                     'concentration' => $winnerEvent['alcohol_concentration'],
                 ] : null,
+                // Entries cached before this key existed have no such field: they were passes.
+                'alcohol_timed_out' => $winnerEvent['alcohol_timed_out'] ?? false,
             ],
         ];
     }

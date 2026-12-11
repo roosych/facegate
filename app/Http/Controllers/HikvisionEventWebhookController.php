@@ -26,6 +26,14 @@ class HikvisionEventWebhookController extends Controller
     private const EVENT_KEYS = ['AccessControllerEvent', 'AlcoholDetectionEvent'];
 
     /**
+     * Hikvision minor 0x9a, "Combined Authentication Timed Out": the person was recognised
+     * but did not complete the breath test in time, so the terminal kept the door shut. The
+     * event carries no alcoholDetectionInfo at all, which is why it has to be told apart by
+     * its code — otherwise the monitor shows it as an ordinary successful pass.
+     */
+    private const MINOR_COMBINED_AUTH_TIMED_OUT = 154;
+
+    /**
      * Receives events pushed in real time by a Hikvision terminal configured as a "listening
      * host" (PUT /ISAPI/Event/notification/httpHosts) — the push counterpart to the polling
      * done by FetchHikvisionEventsJob. No session/CSRF here (registered in routes/api.php);
@@ -94,6 +102,7 @@ class HikvisionEventWebhookController extends Controller
         $empCode = isset($eventData['employeeNoString']) ? (int) $eventData['employeeNoString'] : null;
         $employee = $empCode !== null ? Employee::where('emp_code', $empCode)->first() : null;
         $alcoholInfo = $eventData['alcoholDetectionInfo'] ?? null;
+        $minor = (int) ($eventData['subEventType'] ?? $eventData['minor'] ?? 0);
 
         Cache::put($terminal->monitorCacheKey(), [
             'employee_id' => $employee?->id,
@@ -106,6 +115,7 @@ class HikvisionEventWebhookController extends Controller
             'alcohol_tested' => $alcoholInfo !== null,
             'alcohol_passed' => $alcoholInfo !== null ? ($alcoholInfo['result'] ?? null) === 'normal' : null,
             'alcohol_concentration' => $alcoholInfo['concentrationInfo']['concentrationValue'] ?? null,
+            'alcohol_timed_out' => $minor === self::MINOR_COMBINED_AUTH_TIMED_OUT,
         ], now()->addDay());
     }
 
